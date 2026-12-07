@@ -4,19 +4,6 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 export type GymPlace = { id: string; name: string; address: string; lat: number | null; lng: number | null };
 
-// Conexão Google Maps gerenciada pelo Lovable: as chamadas passam pelo gateway,
-// que injeta a chave do Google. As credenciais ficam apenas no servidor.
-const GATEWAY_URL = "https://connector-gateway.lovable.dev/google_maps";
-
-function gatewayHeaders(lovableKey: string, mapsKey: string, fieldMask?: string): Record<string, string> {
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${lovableKey}`,
-    "X-Connection-Api-Key": mapsKey,
-  };
-  if (fieldMask) headers["X-Goog-FieldMask"] = fieldMask;
-  return headers;
-}
-
 /** Lê o motivo do bloqueio no corpo do erro 403 do Google e traduz para o usuário. */
 async function describe403(res: Response): Promise<string> {
   let details: Array<{ reason?: string }> = [];
@@ -70,18 +57,18 @@ export const searchGymPlaces = createServerFn({ method: "POST" })
       const mapsKey = environmentValue("GOOGLE_MAPS_API_KEY", env, {
         GOOGLE_MAPS_API_KEY: process.env["GOOGLE_MAPS_API_KEY"],
       }, injected);
-      if (!lovableKey || !mapsKey) {
+      const { mapsTransport } = await import("./maps-transport.server");
+      const { transport, error: configurationError } = mapsTransport(mapsKey, lovableKey);
+      if (!transport) {
         const missing = [
-          ...(!lovableKey ? ["LOVABLE_API_KEY"] : []),
+          ...(mapsKey?.startsWith("lovc_") && !lovableKey ? ["LOVABLE_API_KEY"] : []),
           ...(!mapsKey ? ["GOOGLE_MAPS_API_KEY"] : []),
         ];
         // Apenas nomes, nunca valores de credenciais ou tokens do usuário.
         console.error("Google Places Error:", { code: "MISSING_CONNECTOR_CREDENTIALS", missing });
         return {
           places: [] as GymPlace[],
-          error: !mapsKey
-            ? "O acesso ao Google Maps não foi carregado. Tente novamente em instantes."
-            : "O serviço de busca não carregou a autorização. Tente novamente em instantes.",
+          error: configurationError,
         };
       }
 
@@ -89,9 +76,15 @@ export const searchGymPlaces = createServerFn({ method: "POST" })
 
       // Fallback: sem GPS, centraliza pela cidade/bairro informado (Geocoding).
       if ((lat === null || lng === null) && data.area) {
+        const geocodingUrl = new URL(transport.geocodingUrl);
+        geocodingUrl.searchParams.set("address", data.area);
+        geocodingUrl.searchParams.set("region", data.country.toLowerCase());
+        geocodingUrl.searchParams.set("components", `country:${data.country}`);
+        geocodingUrl.searchParams.set("language", "pt-BR");
+        if (transport.geocodingKey) geocodingUrl.searchParams.set("key", transport.geocodingKey);
         const g = await fetch(
-          `${GATEWAY_URL}/maps/api/geocode/json?address=${encodeURIComponent(data.area)}&region=${data.country.toLowerCase()}&components=country:${data.country}&language=pt-BR`,
-          { headers: gatewayHeaders(lovableKey, mapsKey) },
+          geocodingUrl,
+          { headers: transport.headers },
         );
         if (!g.ok) {
           const error = g.status === 403 ? await describe403(g) : await failure(g);
@@ -108,10 +101,11 @@ export const searchGymPlaces = createServerFn({ method: "POST" })
         if (biased && lat !== null && lng !== null) {
           body.locationBias = { circle: { center: { latitude: lat, longitude: lng }, radius: 50000 } };
         }
-        const res = await fetch(`${GATEWAY_URL}/places/v1/places:searchText`, {
+        const res = await fetch(transport.placesUrl, {
           method: "POST",
           headers: {
-            ...gatewayHeaders(lovableKey, mapsKey, "places.id,places.displayName,places.formattedAddress,places.location"),
+            ...transport.headers,
+            "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location",
             "Content-Type": "application/json",
           },
           body: JSON.stringify(body),
