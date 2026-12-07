@@ -7,6 +7,8 @@ import { ShareStoryCard } from "@/components/ShareStoryCard";
 import { downloadBlob, nodeToPngBlob, shareNode, type SharePayload } from "@/lib/shareService";
 import { supabase } from "@/integrations/supabase/client";
 import { createImagePost, createStory, uploadShareImage } from "@/lib/stories";
+import { useUploadProtection } from "@/hooks/use-upload-protection";
+import { Button } from "@/components/ui/button";
 
 const PREVIEW_SCALE = 0.24; // 1080x1920 -> 259x461
 
@@ -21,6 +23,7 @@ type Action = "story" | "feed" | "share" | "download" | null;
 export function ShareModal({ payload, onClose }: { payload: SharePayload; onClose: () => void }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState<Action>(null);
+  useUploadProtection(busy !== null);
   const [ready, setReady] = useState(false);
   const [step, setStep] = useState<"actions" | "caption">("actions");
   const [caption, setCaption] = useState(() => defaultCaption(payload));
@@ -102,21 +105,27 @@ export function ShareModal({ payload, onClose }: { payload: SharePayload; onClos
       role="dialog"
       aria-modal="true"
       aria-label="Compartilhar"
-      onClick={onClose}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!busy) onClose();
+      }}
       className="fixed inset-0 z-[80] grid place-items-center bg-black/85 px-5 py-8 backdrop-blur-sm animate-fade-in"
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-brand/25 bg-surface p-5 animate-pop-in"
       >
-        <button
+        <Button
           type="button"
-          onClick={onClose}
+          variant="ghost"
+          size="icon"
+          disabled={busy !== null}
+          onClick={() => { if (!busy) onClose(); }}
           aria-label="Fechar"
           className="absolute right-3 top-3 z-10 rounded-full p-2 text-muted-foreground transition-colors hover:text-foreground"
         >
           <X className="size-4" />
-        </button>
+        </Button>
 
         <p className="text-center text-xs font-black uppercase tracking-[0.25em] text-brand">Compartilhar</p>
 

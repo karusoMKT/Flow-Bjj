@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { uploadShareImage } from "@/lib/stories";
 import { LocationAutocomplete } from "@/components/LocationAutocomplete";
+import { useUploadProtection } from "@/hooks/use-upload-protection";
 
 export const Route = createFileRoute("/_authenticated/event")({
   head: () => ({
@@ -41,6 +42,7 @@ function CreateEventPage() {
   const [cover, setCover] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const releaseUploadProtection = useUploadProtection(saving);
 
   function pickCover(file?: File | null) {
     if (!file) return;
@@ -57,6 +59,7 @@ function CreateEventPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     if (!title.trim()) {
       toast.error("Dê um título ao evento");
       return;
@@ -81,6 +84,7 @@ function CreateEventPage() {
       if (error) throw error;
       await queryClient.invalidateQueries({ queryKey: ["feed"] });
       toast.success("Evento publicado no feed! 🥋");
+      releaseUploadProtection();
       navigate({ to: "/home", replace: true });
     } catch (err) {
       toast.error((err as Error)?.message ?? "Não foi possível publicar");
@@ -94,6 +98,7 @@ function CreateEventPage() {
       <header className="mx-auto flex max-w-md items-center gap-3 px-4 pt-6">
         <button
           type="button"
+          disabled={saving}
           onClick={() => navigate({ to: "/home" })}
           aria-label="Voltar"
           className="rounded-xl bg-surface p-2.5 text-muted-foreground transition-colors hover:text-foreground"

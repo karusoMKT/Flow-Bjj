@@ -240,7 +240,21 @@
 }
 
 @utility safe-bottom {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* A border adds safe-area space without overriding each header's padding. */
+@layer base {
+  header.sticky.top-0,
+  header.fixed.top-0 {
+    border-top: env(safe-area-inset-top, 0px) solid var(--color-background);
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  }
+}
+
+@utility safe-feed-tabs {
+  top: calc(57px + env(safe-area-inset-top, 0px));
 }
 
 @media (prefers-reduced-motion: reduce) {

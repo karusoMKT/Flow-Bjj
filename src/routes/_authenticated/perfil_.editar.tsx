@@ -6,6 +6,8 @@ import { AvatarBubble } from "@/components/PostCard";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { LocationAutocomplete } from "@/components/LocationAutocomplete";
+import { compressUploadImage } from "@/lib/image-upload";
+import { useUploadProtection } from "@/hooks/use-upload-protection";
 import { AchievementModal } from "@/components/AchievementModal";
 import {
   runBeltAchievements,
@@ -34,6 +36,8 @@ export const Route = createFileRoute("/_authenticated/perfil_/editar")({
         property: "og:description",
         content: "Atualize sua academia principal, faixa, graus, peso e status de competidor no Flow.",
       },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: EditarPerfil,
@@ -75,6 +79,7 @@ function EditarPerfil() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  useUploadProtection(uploading);
   const [queue, setQueue] = useState<Achievement[]>([]);
 
   useEffect(() => {
@@ -101,12 +106,14 @@ function EditarPerfil() {
     }
 
     setUploading(true);
-    const ext = file.name.split(".").pop()?.toLowerCase() ?? "jpg";
+    try {
+    const prepared = await compressUploadImage(file);
+    const ext = prepared.type.split("/")[1] ?? "jpg";
     const path = `${profile.id}/avatar-${Date.now()}.${ext}`;
 
     const { error: uploadError } = await supabase.storage
       .from("avatars")
-      .upload(path, file, { upsert: true, contentType: file.type });
+      .upload(path, prepared, { upsert: true, contentType: prepared.type });
 
     if (uploadError) {
       setUploading(false);
@@ -128,12 +135,16 @@ function EditarPerfil() {
     } else {
       toast.error("Não foi possível gerar o link da foto.");
     }
-    setUploading(false);
+    } catch {
+      toast.error("Não foi possível preparar ou enviar a foto. Tente novamente.");
+    } finally {
+      setUploading(false);
+    }
   }
 
 
   async function handleSave() {
-    if (!profile?.id || saving) return;
+    if (!profile?.id || saving || uploading) return;
     setSaving(true);
 
     const prevBelt = profile.belt ?? "Branca";
@@ -347,7 +358,7 @@ function EditarPerfil() {
         <button
           type="button"
           onClick={handleSave}
-          disabled={saving || isLoading}
+          disabled={saving || uploading || isLoading}
           className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand py-4 text-sm font-black uppercase tracking-widest text-brand-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           {saving && <Loader2 className="size-4 animate-spin" />}

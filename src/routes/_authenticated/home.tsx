@@ -15,6 +15,7 @@ import { FeedComposer } from "@/components/FeedComposer";
 import { createStory, fetchActiveStories, groupStories, uploadShareImage, type StoryGroup } from "@/lib/stories";
 import { fetchConnectedUserIds } from "@/lib/connections";
 import { fetchUnreadMessagesCount, fetchUnreadNotificationsCount, useInboxRealtime } from "@/lib/inbox";
+import { useUploadProtection } from "@/hooks/use-upload-protection";
 
 
 
@@ -63,6 +64,7 @@ function HomeFeed() {
   const [tab, setTab] = useState<"global" | "network">("global");
   const [viewing, setViewing] = useState<StoryGroup | null>(null);
   const [uploading, setUploading] = useState(false);
+  useUploadProtection(uploading);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const queryClient = useQueryClient();
@@ -265,7 +267,7 @@ function HomeFeed() {
           avatarUrl={me?.avatar_url}
         />
 
-        <div role="tablist" aria-label="Filtro do feed" className="sticky top-[57px] z-30 mb-3 flex border-b border-white/5 bg-background/95 px-4 backdrop-blur">
+        <div role="tablist" aria-label="Filtro do feed" className="safe-feed-tabs sticky z-30 mb-3 flex border-b border-white/5 bg-background/95 px-4 backdrop-blur">
           {([
             { id: "global", label: "Global" },
             { id: "network", label: "Minha Rede" },

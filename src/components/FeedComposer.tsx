@@ -7,6 +7,7 @@ import { uploadShareImage } from "@/lib/stories";
 import { LocationAutocomplete } from "@/components/LocationAutocomplete";
 import { AvatarBubble } from "@/components/PostCard";
 import { MentionPicker } from "@/components/MentionPicker";
+import { useUploadProtection } from "@/hooks/use-upload-protection";
 
 const PLACEHOLDERS = [
   "O que rolou no tatame hoje?",
@@ -35,6 +36,7 @@ export function FeedComposer({
   const [showLink, setShowLink] = useState(false);
   const [link, setLink] = useState("");
   const [saving, setSaving] = useState(false);
+  useUploadProtection(saving);
   const [eventMode, setEventMode] = useState(false);
   const [eventTitle, setEventTitle] = useState("");
   const [eventDate, setEventDate] = useState("");
@@ -79,7 +81,7 @@ export function FeedComposer({
       toast.error("Faça login para publicar");
       return;
     }
-    if (!canPost) return;
+    if (!canPost || saving) return;
     setSaving(true);
     try {
       const mentionText = mentions.length ? mentions.map((m) => `@${m}`).join(" ") : "";

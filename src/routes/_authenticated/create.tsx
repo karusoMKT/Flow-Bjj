@@ -15,6 +15,10 @@ import { PLACEMENTS, encodeCompetition } from "@/lib/competition";
 import { LocationAutocomplete } from "@/components/LocationAutocomplete";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { uploadShareImage } from "@/lib/stories";
+import { useTrainingDraft } from "@/hooks/use-training-draft";
+import { useUploadProtection } from "@/hooks/use-upload-protection";
+import type { TrainingDraft } from "@/lib/training-draft";
+import { Button } from "@/components/ui/button";
 
 
 
@@ -49,24 +53,28 @@ const INTENSITIES = [
 function CreatePost() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<"treino" | "competicao">("treino");
-  const [text, setText] = useState("");
-  const [type, setType] = useState("Kimono");
-  const [duration, setDuration] = useState("90");
-  const [intensity, setIntensity] = useState("Moderado");
+  const { user } = Route.useRouteContext();
+  const { draft, setDraft, ready: draftReady, clearDraft } = useTrainingDraft(user.id);
+  const { mode, text, type, duration, intensity, trainLocation, locationTouched, event, placement, compLocation, compSummary } = draft;
+  function updateDraft<K extends keyof TrainingDraft>(key: K, value: TrainingDraft[K]) {
+    setDraft((previous) => ({ ...previous, [key]: value }));
+  }
+  const setMode = (value: TrainingDraft["mode"]) => updateDraft("mode", value);
+  const setText = (value: string) => updateDraft("text", value);
+  const setType = (value: string) => updateDraft("type", value);
+  const setDuration = (value: string) => updateDraft("duration", value);
+  const setIntensity = (value: string) => updateDraft("intensity", value);
+  const setEvent = (value: string) => updateDraft("event", value);
+  const setPlacement = (value: string) => updateDraft("placement", value);
+  const setCompLocation = (value: string) => updateDraft("compLocation", value);
+  const setCompSummary = (value: string) => updateDraft("compSummary", value);
   const [saving, setSaving] = useState(false);
+  useUploadProtection(saving);
   const [reflection, setReflection] = useState<{ workoutId: string; run: () => void } | null>(null);
   const [queue, setQueue] = useState<Achievement[]>([]);
   const [levelUp, setLevelUp] = useState<{ level: number; xp: number } | null>(null);
   const unlocked = queue[0] ?? null;
 
-  const [trainLocation, setTrainLocation] = useState("");
-  const [locationTouched, setLocationTouched] = useState(false);
-  // Competição
-  const [event, setEvent] = useState("");
-  const [placement, setPlacement] = useState<string>(PLACEMENTS[0].value);
-  const [compLocation, setCompLocation] = useState("");
-  const [compSummary, setCompSummary] = useState("");
 
   // Mídia do post (foto do treino ou da competição)
   const fileRef = useRef<HTMLInputElement>(null);
@@ -93,10 +101,10 @@ function CreatePost() {
 
 
   useEffect(() => {
-    if (homeAcademy && !locationTouched && !trainLocation) {
-      setTrainLocation(homeAcademy);
+    if (draftReady && homeAcademy && !locationTouched && !trainLocation) {
+      setDraft((previous) => ({ ...previous, trainLocation: homeAcademy }));
     }
-  }, [homeAcademy, locationTouched, trainLocation]);
+  }, [draftReady, homeAcademy, locationTouched, trainLocation, setDraft]);
 
   // Limpa a mídia ao trocar de modo para evitar foto do treino na competição (e vice-versa).
   useEffect(() => {
@@ -140,8 +148,9 @@ function CreatePost() {
 
 
   async function publish() {
-    if (saving) return;
+    if (saving || !draftReady) return;
     setSaving(true);
+    try {
     const { data: auth } = await supabase.auth.getUser();
     const uid = auth.user?.id;
     if (!uid) {
@@ -176,6 +185,7 @@ function CreatePost() {
         return;
       }
       toast.success("Competição publicada!");
+      clearDraft();
       const leveledComp = await grantXp(uid, "competicao");
       queryClient.invalidateQueries({ queryKey: ["feed"] });
       queryClient.invalidateQueries({ queryKey: ["profile"] });
@@ -240,6 +250,7 @@ function CreatePost() {
       return;
     }
     toast.success("Treino publicado!");
+    clearDraft();
     const leveled = await grantXp(uid, "treino");
     queryClient.invalidateQueries({ queryKey: ["feed"] });
     queryClient.invalidateQueries({ queryKey: ["profile"] });
@@ -250,7 +261,11 @@ function CreatePost() {
     queryClient.invalidateQueries({ queryKey: ["challenges"] });
     // Fluxo opcional de análise pós-treino antes das celebrações.
     setReflection({ workoutId: workout.id, run: () => showUnlocked(unlockedList, leveled) });
-
+    } catch {
+      toast.error("Não foi possível concluir a publicação. Seu rascunho foi mantido.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   /**
@@ -280,28 +295,33 @@ function CreatePost() {
   return (
     <div className="min-h-screen bg-background pb-16">
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-white/5 bg-background/95 px-4 py-3 backdrop-blur">
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon"
+          disabled={saving}
           onClick={() => navigate({ to: "/home" })}
           aria-label="Cancelar"
           className="rounded-xl p-2 text-muted-foreground transition-colors hover:text-foreground"
         >
           <X className="size-5" />
-        </button>
+        </Button>
         <h1 className="text-base font-semibold text-foreground">
           {mode === "treino" ? "Registrar Treino" : "Registrar Competição"}
         </h1>
-        <button
+        <Button
           type="button"
+          variant="ghost"
           onClick={publish}
-          disabled={saving}
+          disabled={saving || !draftReady}
           className="rounded-xl px-2 py-2 text-sm font-bold text-brand transition-opacity hover:opacity-80 disabled:opacity-50"
         >
           {saving ? "..." : "Publicar"}
-        </button>
+        </Button>
       </header>
 
       <main className="mx-auto flex max-w-md flex-col gap-6 px-4 py-6">
+        <fieldset disabled={saving || !draftReady} className="contents">
         {/* Tabs Treino / Competição */}
         <div
           role="tablist"
@@ -392,8 +412,7 @@ function CreatePost() {
           <LocationAutocomplete
             value={trainLocation}
             onChange={(v) => {
-              setLocationTouched(true);
-              setTrainLocation(v);
+              setDraft((previous) => ({ ...previous, locationTouched: true, trainLocation: v }));
             }}
             ariaLabel="Academia ou local do treino"
             placeholder="Ex: Gracie Barra, Copacabana..."
@@ -574,15 +593,15 @@ function CreatePost() {
           </div>
         )}
 
-        <button
+        <Button
           type="button"
           onClick={publish}
-          disabled={saving}
+          disabled={saving || !draftReady}
           className="mt-2 w-full rounded-2xl bg-brand py-4 text-sm font-bold text-brand-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           {saving ? "Publicando..." : mode === "treino" ? "Publicar treino" : "Publicar competição"}
-        </button>
-
+        </Button>
+        </fieldset>
       </main>
 
       <PostTrainingSheet

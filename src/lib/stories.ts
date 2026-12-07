@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { compressUploadImage } from "@/lib/image-upload";
 
 export const STORIES_BUCKET = "stories";
 const YEAR_SECONDS = 60 * 60 * 24 * 365;
@@ -19,12 +20,13 @@ export type StoryRow = {
 
 /** Envia a imagem para o bucket privado e devolve uma URL assinada de longa duração. */
 export async function uploadShareImage(blob: Blob, userId: string): Promise<string> {
-  const type = blob.type || "image/png";
+  const prepared = await compressUploadImage(blob);
+  const type = prepared.type || "image/png";
   const ext = type.split("/")[1]?.split("+")[0] || "png";
   const path = `${userId}/${crypto.randomUUID()}.${ext}`;
   const { error } = await supabase.storage
     .from(STORIES_BUCKET)
-    .upload(path, blob, { contentType: type, upsert: false });
+    .upload(path, prepared, { contentType: type, upsert: false });
   if (error) throw error;
 
   const { data, error: signError } = await supabase.storage
