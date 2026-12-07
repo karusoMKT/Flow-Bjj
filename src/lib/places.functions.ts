@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 export type GymPlace = { id: string; name: string; address: string; lat: number | null; lng: number | null };
@@ -58,9 +59,17 @@ export const searchGymPlaces = createServerFn({ method: "POST" })
   })
   .handler(async ({ data }) => {
     try {
-      // Leia uma única vez, dentro do handler: as credenciais são injetadas por requisição.
-      const lovableKey = process.env["LOVABLE_API_KEY"];
-      const mapsKey = process.env["GOOGLE_MAPS_API_KEY"];
+      // Bindings do Worker têm prioridade; Node e injeção Nitro são fallbacks.
+      // Não copie segredos para process.env/globalThis: requisições podem ser simultâneas.
+      const { requestEnvironment, environmentValue } = await import("./request-environment.server");
+      const env = requestEnvironment(getRequest());
+      const injected = (globalThis as typeof globalThis & { __env__?: unknown }).__env__;
+      const lovableKey = environmentValue("LOVABLE_API_KEY", env, {
+        LOVABLE_API_KEY: process.env["LOVABLE_API_KEY"],
+      }, injected);
+      const mapsKey = environmentValue("GOOGLE_MAPS_API_KEY", env, {
+        GOOGLE_MAPS_API_KEY: process.env["GOOGLE_MAPS_API_KEY"],
+      }, injected);
       if (!lovableKey || !mapsKey) {
         const missing = [
           ...(!lovableKey ? ["LOVABLE_API_KEY"] : []),

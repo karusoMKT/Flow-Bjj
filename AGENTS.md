@@ -11,3 +11,4 @@
 
 ## Server credentials
 - Read Google Maps connector secrets inside the authenticated server function handler and pass them through gateway headers; request-time injection and server-only boundaries prevent missing credentials and browser exposure.
+- Resolve Google Maps credentials from request-scoped Worker bindings, then process/injected environment fallbacks; never copy secrets into shared globals because concurrent requests must remain isolated.
