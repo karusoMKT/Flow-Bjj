@@ -7,12 +7,7 @@ export type GymPlace = { id: string; name: string; address: string; lat: number 
 // que injeta a chave do Google. As credenciais ficam apenas no servidor.
 const GATEWAY_URL = "https://connector-gateway.lovable.dev/google_maps";
 
-function gatewayHeaders(fieldMask?: string): Record<string, string> {
-  const lovableKey = process.env["LOVABLE_API_KEY"];
-  const mapsKey = process.env["GOOGLE_MAPS_API_KEY"];
-  if (!lovableKey || !mapsKey) {
-    throw new Error("Conexão do Google Maps não está disponível no servidor.");
-  }
+function gatewayHeaders(lovableKey: string, mapsKey: string, fieldMask?: string): Record<string, string> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${lovableKey}`,
     "X-Connection-Api-Key": mapsKey,
@@ -63,9 +58,22 @@ export const searchGymPlaces = createServerFn({ method: "POST" })
   })
   .handler(async ({ data }) => {
     try {
-      // Gateway do conector: precisa das duas credenciais do servidor.
-      if (!process.env["LOVABLE_API_KEY"] || !process.env["GOOGLE_MAPS_API_KEY"]) {
-        throw new Error("Conexão do Google Maps não está disponível no servidor.");
+      // Leia uma única vez, dentro do handler: as credenciais são injetadas por requisição.
+      const lovableKey = process.env["LOVABLE_API_KEY"];
+      const mapsKey = process.env["GOOGLE_MAPS_API_KEY"];
+      if (!lovableKey || !mapsKey) {
+        const missing = [
+          ...(!lovableKey ? ["LOVABLE_API_KEY"] : []),
+          ...(!mapsKey ? ["GOOGLE_MAPS_API_KEY"] : []),
+        ];
+        // Apenas nomes, nunca valores de credenciais ou tokens do usuário.
+        console.error("Google Places Error:", { code: "MISSING_CONNECTOR_CREDENTIALS", missing });
+        return {
+          places: [] as GymPlace[],
+          error: !mapsKey
+            ? "O acesso ao Google Maps não foi carregado. Tente novamente em instantes."
+            : "O serviço de busca não carregou a autorização. Tente novamente em instantes.",
+        };
       }
 
       let { lat, lng } = data;
@@ -74,7 +82,7 @@ export const searchGymPlaces = createServerFn({ method: "POST" })
       if ((lat === null || lng === null) && data.area) {
         const g = await fetch(
           `${GATEWAY_URL}/maps/api/geocode/json?address=${encodeURIComponent(data.area)}&region=${data.country.toLowerCase()}&components=country:${data.country}&language=pt-BR`,
-          { headers: gatewayHeaders() },
+          { headers: gatewayHeaders(lovableKey, mapsKey) },
         );
         if (!g.ok) {
           const error = g.status === 403 ? await describe403(g) : await failure(g);
@@ -94,7 +102,7 @@ export const searchGymPlaces = createServerFn({ method: "POST" })
         const res = await fetch(`${GATEWAY_URL}/places/v1/places:searchText`, {
           method: "POST",
           headers: {
-            ...gatewayHeaders("places.id,places.displayName,places.formattedAddress,places.location"),
+            ...gatewayHeaders(lovableKey, mapsKey, "places.id,places.displayName,places.formattedAddress,places.location"),
             "Content-Type": "application/json",
           },
           body: JSON.stringify(body),
